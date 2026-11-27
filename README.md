@@ -1,44 +1,129 @@
-# Antigravity 左侧聊天流内嵌思考链 HUD (`thought-chain-inline-hud`)
+<p align="center">
+  <img src="assets/logo.png" width="128" alt="thought-chain-inline-hud">
+</p>
 
-直接将极简可折叠的「思考链与命令时间线」嵌入 Google Antigravity 2.0 左侧聊天流（输入框正上方），复刻暖金边框状态胶囊 + 单行 `思考 · ...` / `运行命令 · ...` / `• 退出码` 样式，支持点击任意行原地展开全文，且与猫猫观察窗（`antigravity-observer`）和汉化补丁无损共存。
+<h1 align="center">思考链内嵌 HUD · thought-chain-inline-hud</h1>
 
-## 安装（Windows 一键双击）
+<p align="center">
+  把可折叠的「思考链 + 命令时间线」直接嵌进 Antigravity 左侧聊天流的输入框正上方。
+  <br>
+  <code>当前版本 2.6.0</code> · Windows · MIT
+</p>
 
-1. 在仓库页面点 `Code → Download ZIP` 下载并完整解压到任意文件夹（或直接 `git clone` 本仓库）。
-2. 双击运行 **`双击安装左侧聊天流补丁.bat`**（会自动关闭 Antigravity、备份原文件、注入补丁并自动重启）。
-3. 如果你的 Antigravity 装在自定义目录导致未自动找到，可在当前文件夹打开终端运行：
-   ```bash
+---
+
+## 这是什么
+
+Antigravity 的思考过程原本要展开侧边栏才能看。这个补丁把**当前这一轮**的思考链与工具调用压缩成几行胶囊，贴在输入框上方：不占版面、不打断对话，点一下就地展开全文。
+
+它不改业务代码，只在自己的块标记之间往 `app.asar` 里追加一段脚本，因此可以和猫猫观察窗、汉化补丁**同时存在**。
+
+## 特性
+
+- **单行时间线**：暖金边框状态胶囊 + `思考 · …` / `运行命令 · …` 单行条目，红点徽章显示非零退出码。
+- **原地展开**：点任意一行就地展开完整思考内容、命令参数与输出，再点收起。
+- **自动隐显**：任务运行中自动展开；空闲、欢迎页、空白新建对话时整条隐藏，不挡输入框。
+- **跟手切换**：胶囊右侧下拉框可在「自动跟随最新活跃」与后台浏览器/子任务之间切换。
+- **五模型动态配色**：胶囊内嵌轻量 canvas 粒子引擎，按当前模型切换专属动效——
+  Neon 绯红流光 / Argon 紫罗兰彗星 / Hydrogen 深海星尘 / Carbon 暖金星云 / Flash 鎏金流星；空闲时不绘制，零 CPU 占用。
+- **重复调用告警**：同一工具 + 同样参数连续出现 ≥3 次时标注 `重复 ×N`。
+- **沙箱适配**：Electron 20+ 的渲染进程默认 `sandbox: true`，`preload` 里无法 `require` 外部文件——本补丁把渲染层脚本**内联**注入，绕开这一限制。
+
+## 安装
+
+> 需要 **Node.js 18+**（`node` 在 PATH 中），Antigravity 已安装且至少启动过一次。
+
+1. 下载本仓库（`Code → Download ZIP` 解压，或 `git clone`）。
+2. **完全退出 Antigravity**，然后双击 **`双击安装左侧聊天流补丁.bat`**。
+   脚本会：结束进程树 → 备份 `app.asar` → 复制 `hud/` 到
+   `%USERPROFILE%\.gemini\config\plugins\thought-chain-inline-hud\hud` → 注入脚本并重算完整性 → 自动重启应用。
+3. 若装在自定义目录导致没自动找到，可手动指定：
+
+   ```bat
    node setup_inline.cjs --asar "你的安装目录\resources\app.asar"
    ```
 
-## 使用说明
+### 怎么确认真的生效了
 
-- **折叠/展开**：点击顶部带暖金边框的 `⌃ 正在运行命令 · ...` 胶囊即可收起或展开整条思考时间线。
-- **查看全文**：点击任意一行 `思考 · ...` 或 `运行命令 · ...` 即可原地展开完整思考内容、命令参数和输出。
-- **切换子任务**：点击胶囊右侧的小下拉框，可随时在「自动跟随最新活跃」和后台浏览器子任务之间切换。
-- **更新客户端后恢复**：与猫猫观察窗一样，Antigravity 官方更新版本后会覆盖 `app.asar`，重新双击一次 `双击安装左侧聊天流补丁.bat` 即可恢复。
+看 `%APPDATA%\Antigravity\logs\main.log`，出现下面这行即代表渲染层已连通主进程：
+
+```
+[TCHUD] renderer connected
+```
+
+没有这行就说明注入没跑起来（常见原因：客户端被官方更新覆盖、注入写入被占用，重跑一次安装即可）。
+
+## 使用
+
+| 操作 | 效果 |
+|---|---|
+| 点顶部胶囊 | 收起 / 展开整条时间线 |
+| 点任意一行 | 原地展开该行的完整思考或命令输出 |
+| 胶囊右侧下拉框 | 切换「自动跟随」或指定会话 |
+| 新建/欢迎页 | 自动隐藏，不遮挡首页输入框 |
 
 ## 卸载
 
-双击运行 **`双击卸载左侧聊天流补丁.bat`**，仅移除本补丁块，不会影响你的猫猫观察窗和汉化补丁。
+双击 **`双击卸载左侧聊天流补丁.bat`**：只摘除本补丁的块标记，并删除 `thought-chain-inline-hud` hud 目录，猫猫观察窗与汉化补丁不受影响。
 
-## 隐私说明
+若想彻底还原，也可用安装时留下的备份覆盖回去：
 
-补丁只是把 `hud/` 下的两个脚本复制到 `%USERPROFILE%\.gemini\config\plugins\thought-chain-monitor\hud`，然后在本机 `app.asar` 内追加一个 `require` 块。它读取的仍是本地 `brain` 日志，**没有任何网络请求**，内容不外传。注意面板会把会话原文（含工具参数、文件路径）显示在界面上，分享屏幕时请留意。
+```powershell
+$res = "$env:LOCALAPPDATA\Programs\Antigravity\resources"
+Copy-Item "$res\app.asar.thought.bak" "$res\app.asar" -Force
+```
+
+## 工作原理
+
+```
+主进程 dist/main.js   ──require──▶  hud/main_bridge.cjs
+        ▲                           读 ~/.gemini/antigravity*/brain/<id>/.system_generated/logs
+        │ ipcMain.handle('thought-chain-hud:snapshot')
+        │
+渲染进程 dist/preload.js ──内联注入──▶ hud/preload_hud.cjs
+        └─ 把时间线插到 [data-testid="agent-input-box"] 上方，每 1.2s 拉一次快照
+```
+
+几个关键取舍：
+
+- **preload 必须内联**：沙箱化的 preload 只允许 `require('electron')` 与少数内置模块，外部 `.cjs` 会被拒绝且静默失败。
+- **main 保持 `require`**：主进程无沙箱；把 bridge 内联进 `dist/main.js` 会覆盖主入口自己的 `module.exports`，所以维持外部 require。
+- **注入块可摘除**：所有修改都夹在 `THOUGHT_CHAIN_HUD_BEGIN/END` 之间，卸载时按标记摘掉，并重算 asar 的 offset 与 SHA-256 `integrity`。
+- **hud 独立目录**：存在 `.gemini/config/plugins/thought-chain-inline-hud`，不与侧边栏版插件互相覆盖。
+
+## 兼容性与已知限制
+
+- 适配 Antigravity **2.35.2 / Electron 44**；官方更新会覆盖 `app.asar`，**更新后需重新双击安装一次**。
+- 依赖 `[data-testid="agent-input-box"]` 等 DOM 选择器，客户端改版后若定位失效会退化为浮动兜底位置（仍能显示，但不在输入框正上方）。
+- 单轮步骤只展示尾部约 40 行，单条内容超 3000 字符会折叠。
+- 安装过程会强制结束 Antigravity，执行中的任务会被中断。
+
+## 隐私
+
+面板只读本地 `brain` 日志，**没有任何网络请求**，内容不出本机。注意界面会显示会话原文（含工具参数与文件路径），分享屏幕或截图时请留意。
 
 ## 目录结构
 
 ```
 thought-chain-inline-hud/
-├─ 双击安装左侧聊天流补丁.bat   # 一键安装（自动关应用、备份、注入、重启）
-├─ 双击卸载左侧聊天流补丁.bat   # 一键卸载（只摘掉本补丁块）
-├─ setup_inline.cjs             # 安装/卸载主逻辑：定位 app.asar、拷贝 hud、注入
-├─ asar_patcher.cjs             # asar 读写：重算 offset 与 SHA256 integrity
-└─ hud/
-   ├─ main_bridge.cjs           # 主进程侧：读 brain 日志，注册 ipcMain handler
-   └─ preload_hud.cjs           # 渲染进程侧：把时间线插到输入框上方
+├─ 双击安装左侧聊天流补丁.bat
+├─ 双击卸载左侧聊天流补丁.bat
+├─ setup_inline.cjs        # 定位 asar、备份、拷贝 hud、注入、重启
+├─ asar_patcher.cjs        # asar 读写：重排 offset、重算 integrity、内联/摘除块
+├─ hud/
+│  ├─ main_bridge.cjs      # 主进程：读日志 → 结构化快照 → ipcMain.handle
+│  └─ preload_hud.cjs      # 渲染进程：胶囊/时间线 UI 与粒子动效
+└─ assets/logo.png
 ```
+
+## 版本
+
+本仓库每次发版以 `v2.x.0` 打 tag，仓库内**只发布成品代码**；详细迭代日志保留在本地，不随仓库发布。
 
 ## License
 
 [MIT](LICENSE)
+
+## 致谢
+
+注入与共存思路参考 [antigravity-observer](https://github.com/yunjuanyunshu114-byte/antigravity-observer)、[antigravity-chinese](https://github.com/yiheng8023/antigravity-chinese)，粒子动效视觉参考 [agy-capsule](https://github.com/Lumidarin/agy-capsule)。
