@@ -1,0 +1,34 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+
+# Electron 打包/备份产物（体积巨大，绝不入库）
+*.asar
+*.asar.bak
+*.asar.neko.bak
+*.asar.thought.bak
+*.bak
+*.fingerprint
+
+# 日志与临时文件
+*.log
+*.tmp
+test-home/
+
+# 打包产物（发布走 Releases，不入库）
+*.zip
+*.7z
+*.rar
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 本地敏感配置
+.env
+.env.*
+*.secret.json
