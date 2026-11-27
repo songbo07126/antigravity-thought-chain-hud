@@ -1,20 +1,22 @@
 <p align="center">
-  <img src="assets/logo.png" width="128" alt="thought-chain-inline-hud">
+  <img src="assets/logo.png" width="128" alt="Antigravity 反重力 思考链 HUD 插件">
 </p>
 
-<h1 align="center">思考链内嵌 HUD · thought-chain-inline-hud</h1>
+<h1 align="center">Antigravity 思考链内嵌 HUD（反重力）</h1>
 
 <p align="center">
-  把可折叠的「思考链 + 命令时间线」直接嵌进 Antigravity 左侧聊天流的输入框正上方。
+  <b>反重力 Antigravity 插件</b> · 把可折叠的「思考链 + 命令时间线」直接嵌进左侧聊天流输入框正上方。
   <br>
-  <code>当前版本 2.6.0</code> · Windows · MIT
+  <code>antigravity-thought-chain-hud</code> · <code>当前版本 2.6.0</code> · Windows · MIT
 </p>
+
+> 关键词：Antigravity（反重力）、Gemini、思考链 / Thinking / Chain-of-Thought、工具调用（tool calls）、内嵌 HUD、Electron 沙箱注入、app.asar 补丁。
 
 ---
 
 ## 这是什么
 
-Antigravity 的思考过程原本要展开侧边栏才能看。这个补丁把**当前这一轮**的思考链与工具调用压缩成几行胶囊，贴在输入框上方：不占版面、不打断对话，点一下就地展开全文。
+Antigravity（反重力）客户端默认要展开侧边栏才看得到模型的思考过程。这个补丁把**当前这一轮**的思考链与工具调用压缩成几行胶囊，贴在输入框上方：不占版面、不打断对话，点一下就地展开全文。
 
 它不改业务代码，只在自己的块标记之间往 `app.asar` 里追加一段脚本，因此可以和猫猫观察窗、汉化补丁**同时存在**。
 
@@ -105,7 +107,7 @@ Copy-Item "$res\app.asar.thought.bak" "$res\app.asar" -Force
 ## 目录结构
 
 ```
-thought-chain-inline-hud/
+antigravity-thought-chain-hud/
 ├─ 双击安装左侧聊天流补丁.bat
 ├─ 双击卸载左侧聊天流补丁.bat
 ├─ setup_inline.cjs        # 定位 asar、备份、拷贝 hud、注入、重启
