@@ -7,7 +7,7 @@
 <p align="center">
   <b>反重力 Antigravity 插件</b> · 把可折叠的「思考链 + 命令时间线」直接嵌进左侧聊天流输入框正上方。
   <br>
-  <code>antigravity-thought-chain-hud</code> · <code>当前版本 2.6.0</code> · Windows · MIT
+  <code>antigravity-thought-chain-hud</code> · Windows · MIT
 </p>
 
 > 关键词：Antigravity（反重力）、Gemini、思考链 / Thinking / Chain-of-Thought、工具调用（tool calls）、内嵌 HUD、Electron 沙箱注入、app.asar 补丁。
@@ -118,9 +118,9 @@ antigravity-thought-chain-hud/
 └─ assets/logo.png
 ```
 
-## 版本
+## 反馈
 
-本仓库每次发版以 `v2.x.0` 打 tag，仓库内**只发布成品代码**；详细迭代日志保留在本地，不随仓库发布。
+我平时不常登 GitHub，Issue 可能没法及时发现和回复，见谅。有问题欢迎先开个 Issue 留档，我看到后会尽量处理。
 
 ## License
 
