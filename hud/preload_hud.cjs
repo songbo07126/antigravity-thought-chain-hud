@@ -31,14 +31,17 @@ function injectStyles() {
       box-sizing: border-box;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
       z-index: 40;
-      pointer-events: auto;
+      pointer-events: none;
+    }
+    #${ROOT_ID}.is-hidden {
+      display: none !important;
     }
     #${ROOT_ID}.floating-fallback {
       position: fixed;
       left: 268px;
-      bottom: 96px;
+      bottom: 148px;
       width: min(640px, calc(100vw - 320px));
-      z-index: 9990;
+      z-index: 50;
     }
     .tc-top-bar {
       display: flex;
@@ -46,8 +49,10 @@ function injectStyles() {
       gap: 8px;
       margin-bottom: 6px;
       flex-wrap: wrap;
+      pointer-events: none;
     }
     .tc-banner-btn {
+      pointer-events: auto;
       display: inline-flex;
       align-items: center;
       gap: 8px;
@@ -78,9 +83,10 @@ function injectStyles() {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 500px;
+      max-width: 480px;
     }
     .tc-session-select {
+      pointer-events: auto;
       background: rgba(15, 21, 35, 0.76);
       color: #9ba9c4;
       border: 1px solid rgba(139, 158, 194, 0.24);
@@ -94,10 +100,11 @@ function injectStyles() {
     }
     .tc-session-select:hover, .tc-session-select:focus { opacity: 1; color: #e6edf7; }
     .tc-list {
+      pointer-events: auto;
       display: flex;
       flex-direction: column;
       gap: 5px;
-      max-height: 280px;
+      max-height: 220px;
       overflow-y: auto;
       padding-right: 4px;
     }
@@ -230,7 +237,18 @@ function iconFor(kind) {
   }
 }
 
-/** 多级探测聊天输入框容器，避免单一选择器在版本更新后失效 */
+/** 判断当前是否在「欢迎页 / 新建空白对话页」，避免把旧对话的思考链盖在首页输入框上 */
+function isWelcomeOrEmptyPage() {
+  const bodyText = (document.body && document.body.innerText) ? document.body.innerText.slice(0, 600) : '';
+  if (/欢迎回来|Welcome back|Where should we start|我们从哪里继续/i.test(bodyText)) {
+    // 首页同时没有多条对话消息气泡时，判定为欢迎页
+    const msgCount = document.querySelectorAll('[data-testid*="message"], [data-testid*="turn"], article').length;
+    if (msgCount < 2) return true;
+  }
+  return false;
+}
+
+/** 多级探测聊天输入框外层容器，确保插在输入框正上方且不遮挡输入区 */
 function findComposerAnchor() {
   const selectors = [
     '[data-testid="agent-input-box"]',
@@ -242,15 +260,18 @@ function findComposerAnchor() {
     const el = document.querySelector(sel);
     if (el && el.parentElement) return el;
   }
-  // 兜底：找位于页面下半部分、宽度较大的可编辑输入框外层容器
   const candidates = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]'));
   for (const el of candidates) {
     const rect = el.getBoundingClientRect();
-    if (rect.width > 240 && rect.bottom > window.innerHeight * 0.55) {
-      let box = el.closest('form') || el.parentElement;
-      if (box && box.parentElement && box.getBoundingClientRect().height < 260) {
-        return box;
+    if (rect.width > 240 && rect.bottom > window.innerHeight * 0.65) {
+      let cur = el;
+      // 向上找最外层但高度不超过 240px 的输入卡片容器，防止插到输入框内部导致遮挡
+      while (cur && cur.parentElement && cur.parentElement !== document.body) {
+        const pRect = cur.parentElement.getBoundingClientRect();
+        if (pRect.height > 240 || pRect.width > window.innerWidth * 0.92) break;
+        cur = cur.parentElement;
       }
+      if (cur && cur.parentElement) return cur;
     }
   }
   return null;
@@ -300,6 +321,13 @@ function ensureMounted() {
     });
   }
 
+  // 在欢迎页/空白新建页自动隐藏，绝不挡首页输入框
+  if (isWelcomeOrEmptyPage()) {
+    root.classList.add('is-hidden');
+    return root;
+  }
+  root.classList.remove('is-hidden');
+
   const anchor = findComposerAnchor();
   if (anchor && anchor.parentElement) {
     root.classList.remove('floating-fallback');
@@ -315,7 +343,7 @@ function ensureMounted() {
 
 async function pollOnce() {
   const root = ensureMounted();
-  if (!root) return;
+  if (!root || root.classList.contains('is-hidden')) return;
   try {
     const snap = await ipcRenderer.invoke('thought-chain-hud:snapshot', autoFollow ? '' : selectedId);
     if (!snap) return;
