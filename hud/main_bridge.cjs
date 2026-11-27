@@ -175,7 +175,6 @@ function listSessions(limit = 20) {
       try { mtimeMs = Math.max(...files.map((f) => fs.statSync(f).mtimeMs)); } catch { continue; }
 
       let title = '';
-      let isSub = false;
       try {
         const head = fs.readFileSync(files[0], 'utf8').split(/\r?\n/).slice(0, 20);
         for (const ln of head) {
@@ -203,7 +202,6 @@ function listSessions(limit = 20) {
         mtimeMs,
         updated_ago: updatedAgo,
         is_active: updatedAgo < 25,
-        is_sub: isSub,
       });
     }
   }
@@ -227,7 +225,6 @@ function getSnapshot(requestedId) {
   let prevFp = null;
   let repeatStreak = 0;
 
-  // 只取最近一轮用户请求之后的步骤，避免把整段历史堆在输入框上方
   let startIdx = 0;
   for (let i = records.length - 1; i >= 0; i--) {
     if (records[i].type === 'USER_INPUT' || records[i].source === 'USER_EXPLICIT') {
@@ -315,10 +312,15 @@ function getSnapshot(requestedId) {
 function initMainBridge() {
   if (global.__THOUGHT_CHAIN_HUD_MAIN_INIT__) return;
   global.__THOUGHT_CHAIN_HUD_MAIN_INIT__ = true;
+  let loggedConnect = false;
   try {
     const { ipcMain } = require('electron');
     if (ipcMain && typeof ipcMain.handle === 'function') {
       ipcMain.handle('thought-chain-hud:snapshot', (_event, reqId) => {
+        if (!loggedConnect) {
+          loggedConnect = true;
+          try { console.log('[TCHUD] renderer connected'); } catch { /* ignore */ }
+        }
         try {
           return getSnapshot(typeof reqId === 'string' ? reqId : '');
         } catch (err) {

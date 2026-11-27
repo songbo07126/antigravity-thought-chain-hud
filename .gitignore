@@ -11,6 +11,11 @@ build/
 *.bak
 *.fingerprint
 
+# 迭代日志：按需保留在本地，不随仓库发布
+changelog.md
+CHANGELOG.md
+迭代日志.md
+
 # 日志与临时文件
 *.log
 *.tmp

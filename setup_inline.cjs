@@ -4,10 +4,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execSync, spawn } = require('node:child_process');
-const { patchAsar, stripBlock, buildInjectedBlock } = require('./asar_patcher.cjs');
+const { patchAsar, stripBlock, buildInjectedBlock, buildInlineBlock } = require('./asar_patcher.cjs');
 
 const homeDir = process.env.TEST_HOME_OVERRIDE || os.homedir();
-const hudInstallDir = path.join(homeDir, '.gemini', 'config', 'plugins', 'thought-chain-monitor', 'hud');
+// 独立存放目录，避免与侧边栏插件 thought-chain-monitor 重装/卸载时互相覆盖删除
+const hudInstallDir = path.join(homeDir, '.gemini', 'config', 'plugins', 'thought-chain-inline-hud', 'hud');
 const srcHudDir = path.join(__dirname, 'hud');
 
 function findAsarPath() {
@@ -57,8 +58,8 @@ function run() {
   const isUninstall = process.argv.includes('--uninstall');
   console.log('========================================================');
   console.log(isUninstall
-    ? '  正在卸载「左侧聊天流思考链 HUD」补丁...'
-    : '  正在安装「左侧聊天流思考链 HUD」补丁 (无损共存猫猫/汉化)');
+    ? '  正在卸载「左侧聊天流思考链 HUD v2」补丁...'
+    : '  正在安装「左侧聊天流思考链 HUD v2」补丁 (适配 Electron 沙箱)');
   console.log('========================================================\n');
 
   const asarPath = findAsarPath();
@@ -78,7 +79,7 @@ function run() {
       'dist/preload.js': (txt) => stripBlock(txt),
     });
     if (fs.existsSync(hudInstallDir)) {
-      fs.rmSync(hudInstallDir, { recursive: true, force: true });
+      fs.rmSync(path.dirname(hudInstallDir), { recursive: true, force: true });
     }
     console.log('[2/3] 已无损清除注入块 (猫猫观察窗与汉化补丁保持完好):', Object.keys(res.matched).join(', '));
     console.log('[3/3] 卸载完成！');
@@ -86,22 +87,22 @@ function run() {
     return;
   }
 
-  // 复制 hud 脚本到固定插件目录
+  // 复制 hud 脚本到独立目录
   fs.mkdirSync(hudInstallDir, { recursive: true });
   fs.cpSync(srcHudDir, hudInstallDir, { recursive: true, force: true });
   const mainBridgePath = path.join(hudInstallDir, 'main_bridge.cjs');
-  const preloadHudPath = path.join(hudInstallDir, 'preload_hud.cjs');
-  console.log('[2/3] 已同步思考链 HUD 脚本到:', hudInstallDir);
+  const preloadSource = fs.readFileSync(path.join(srcHudDir, 'preload_hud.cjs'), 'utf8');
+  console.log('[2/3] 已同步主进程桥接脚本到独立目录:', hudInstallDir);
 
-  // 首次备份
   const bakPath = `${asarPath}.thought.bak`;
   if (!fs.existsSync(bakPath)) {
     fs.copyFileSync(asarPath, bakPath);
   }
 
+  // main.js 保持外部 require；preload.js 内联源码以绕过 Electron sandbox:true 限制
   const res = patchAsar(asarPath, {
     'dist/main.js': (txt) => stripBlock(txt) + buildInjectedBlock(mainBridgePath),
-    'dist/preload.js': (txt) => stripBlock(txt) + buildInjectedBlock(preloadHudPath),
+    'dist/preload.js': (txt) => stripBlock(txt) + buildInlineBlock(preloadSource),
   });
 
   if (!res.matched['dist/main.js'] || !res.matched['dist/preload.js']) {
@@ -109,11 +110,13 @@ function run() {
     process.exit(1);
   }
 
-  console.log('[3/3] 已无损注入 dist/main.js 与 dist/preload.js！(猫猫挂件与汉化不受影响)\n');
+  console.log('[3/3] 已无损注入 dist/main.js (require) 与 dist/preload.js (沙箱内联)！\n');
   console.log('========================================================');
-  console.log('  安装成功！');
-  console.log('  打开 Antigravity 进入任意对话，输入框正上方即会显示');
-  console.log('  带暖金边框的可折叠思考链时间线，点击任意行可展开全文！');
+  console.log('  安装成功 (v2)！');
+  console.log('  1. 打开 Antigravity 进入任意对话，输入框正上方即显示');
+  console.log('     带暖金边框的可折叠思考链时间线；');
+  console.log('  2. 日志验证：main.log 中出现 [TCHUD] renderer connected');
+  console.log('     即确认沙箱渲染层已成功连通主进程 IPC。');
   console.log('========================================================');
   relaunchAntigravity(asarPath);
 }

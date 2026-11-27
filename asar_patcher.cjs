@@ -47,13 +47,23 @@ function walkFiles(node, prefix, out) {
 }
 
 function stripBlock(content) {
-  const re = new RegExp(`\\r?\\n?${BLOCK_BEGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?${BLOCK_END.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r?\\n?`, 'g');
+  const re = new RegExp(
+    `\\r?\\n?${BLOCK_BEGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?${BLOCK_END.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r?\\n?`,
+    'g'
+  );
   return content.replace(re, '\n');
 }
 
+/** 用于主进程 dist/main.js（非沙箱，保持外部 require，避免覆盖 module.exports） */
 function buildInjectedBlock(targetScriptPath) {
   const escaped = targetScriptPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-  return `\n${BLOCK_BEGIN}\ntry { require('${escaped}'); } catch (e) {}\n${BLOCK_END}\n`;
+  return `\n${BLOCK_BEGIN}\ntry { require('${escaped}'); } catch (e) { try { console.error('[TCHUD] main load failed:', e); } catch (_) {} }\n${BLOCK_END}\n`;
+}
+
+/** 用于沙箱渲染层 dist/preload.js（Electron 20+ sandbox:true 禁止 require 外部绝对路径，必须内联源码） */
+function buildInlineBlock(sourceCode) {
+  const cleaned = String(sourceCode || '').replace(/^\uFEFF/, '').trim();
+  return `\n${BLOCK_BEGIN}\n;(function () {\n  try {\n${cleaned}\n  } catch (e) {\n    try { console.error('[TCHUD] preload error:', e); } catch (_) {}\n  }\n})();\n${BLOCK_END}\n`;
 }
 
 function patchAsar(asarPath, replacements) {
@@ -61,7 +71,6 @@ function patchAsar(asarPath, replacements) {
   const allFiles = [];
   walkFiles(header, '', allFiles);
 
-  // 收集每个打包文件的最新 Buffer，并按顺序重新计算 offset
   const chunks = [];
   let cursor = 0;
   const matched = {};
@@ -118,5 +127,6 @@ module.exports = {
   readAsar,
   stripBlock,
   buildInjectedBlock,
+  buildInlineBlock,
   patchAsar,
 };
