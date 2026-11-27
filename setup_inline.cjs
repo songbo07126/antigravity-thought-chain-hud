@@ -155,7 +155,7 @@ function run() {
     console.log('  覆盖更新完成（未自动重启 Antigravity）！');
     console.log('  下次手动打开 Antigravity 时新版本即自动生效。');
   } else {
-    console.log('  安装成功 (v2.7.1)！');
+    console.log('  安装成功 (v2.8.0)！');
     console.log('  打开 Antigravity 进入对话并发送请求即可实时查看思考链，');
     console.log('  输出完毕后自动收起隐藏。');
   }

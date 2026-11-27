@@ -13,8 +13,6 @@ const STYLE_ID = 'thought-chain-inline-hud-style';
 const ROOT_ID = 'thought-chain-inline-hud-root';
 
 let collapsed = false;
-let selectedId = '';
-let autoFollow = true;
 let lastHash = '';
 let lastTurnKey = '';
 let wasActive = false;
@@ -189,23 +187,9 @@ function injectStyles() {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 470px;
+      max-width: 520px;
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     }
-    .tc-session-select {
-      pointer-events: auto;
-      background: rgba(15, 21, 35, 0.78);
-      color: #9ba9c4;
-      border: 1px solid rgba(139, 158, 194, 0.24);
-      border-radius: 999px;
-      padding: 3px 9px;
-      font-size: 11px;
-      max-width: 180px;
-      outline: none;
-      opacity: 0.74;
-      transition: opacity 0.15s;
-    }
-    .tc-session-select:hover, .tc-session-select:focus { opacity: 1; color: #e6edf7; }
     .tc-list {
       pointer-events: auto;
       display: flex;
@@ -488,6 +472,48 @@ function isWelcomeOrEmptyPage() {
   return false;
 }
 
+/** 采集当前所在会话的线索（UUID / 聊天区正文 / 左侧选中项标题）发给主进程做精确匹配 */
+function collectCurrentViewHint(anchor) {
+  let uuid = '';
+  const urlMatch = window.location.href.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  if (urlMatch) uuid = urlMatch[0];
+
+  if (!uuid) {
+    const convAttr = document.querySelector('[data-conversation-id], [data-session-id]');
+    if (convAttr) {
+      const val = convAttr.getAttribute('data-conversation-id') || convAttr.getAttribute('data-session-id') || '';
+      const m = val.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+      if (m) uuid = m[0];
+    }
+  }
+
+  let activeTitle = '';
+  const activeNav = document.querySelector('[aria-selected="true"], [aria-current="page"], [aria-current="true"]');
+  if (activeNav) {
+    const r = activeNav.getBoundingClientRect();
+    if (r.left < 320 && r.width > 0) {
+      activeTitle = (activeNav.textContent || '').trim().slice(0, 60);
+    }
+  }
+
+  // 读取主聊天流区域文本（避开左侧边栏和我们自己的 HUD 节点）
+  let chatText = '';
+  const chatContainer = (anchor && anchor.parentElement) || document.querySelector('main');
+  if (chatContainer) {
+    const rootEl = document.getElementById(ROOT_ID);
+    const pieces = [];
+    for (const child of chatContainer.children) {
+      if (rootEl && (child === rootEl || child.contains(rootEl))) continue;
+      if (anchor && (child === anchor || child.contains(anchor))) continue;
+      const t = (child.innerText || '').trim();
+      if (t) pieces.push(t);
+    }
+    chatText = pieces.join(' ').slice(0, 6000);
+  }
+
+  return { uuid, activeTitle, chatText };
+}
+
 function findComposerAnchor() {
   const selectors = [
     '[data-testid="agent-input-box"]',
@@ -540,9 +566,6 @@ function ensureMounted() {
           <span class="tc-model-dot"></span>
           <span class="tc-banner-text" id="tc-banner-text">思考链实时监控</span>
         </button>
-        <select class="tc-session-select" id="tc-session-select" title="切换主任务或后台子任务">
-          <option value="">🟢 自动跟随最新活跃</option>
-        </select>
       </div>
       <div class="tc-list" id="tc-list"></div>
     `;
@@ -550,20 +573,6 @@ function ensureMounted() {
     const btn = root.querySelector('#tc-banner-btn');
     btn.addEventListener('click', () => {
       setCollapsedState(root, !collapsed);
-    });
-
-    const sel = root.querySelector('#tc-session-select');
-    sel.addEventListener('change', () => {
-      if (!sel.value) {
-        autoFollow = true;
-        selectedId = '';
-      } else {
-        autoFollow = false;
-        selectedId = sel.value;
-      }
-      expandedSet.clear();
-      lastHash = '';
-      pollOnce();
     });
 
     startParticleEngine(root);
@@ -579,27 +588,33 @@ function ensureMounted() {
     root.classList.add('floating-fallback');
     document.body.appendChild(root);
   }
-  return root;
+  return { root, anchor };
 }
 
 async function pollOnce() {
-  const root = ensureMounted();
-  if (!root) return;
+  const mounted = ensureMounted();
+  if (!mounted || !mounted.root) return;
+  const { root, anchor } = mounted;
 
   if (isWelcomeOrEmptyPage()) {
     root.classList.add('is-hidden');
+    wasActive = false;
     return;
   }
 
   try {
-    const snap = await ipcRenderer.invoke('thought-chain-hud:snapshot', autoFollow ? '' : selectedId);
-    if (!snap) return;
+    const viewHint = collectCurrentViewHint(anchor);
+    const snap = await ipcRenderer.invoke('thought-chain-hud:snapshot', viewHint);
+    if (!snap || !snap.matched) {
+      root.classList.add('is-hidden');
+      wasActive = false;
+      return;
+    }
 
     const rows = snap.rows || [];
     const banner = snap.banner || { text: '', active: false };
     const turnKey = snap.turnKey || '';
 
-    // 检测到新一轮对话启动：清空上一轮的展开状态并自动展开实时思考链
     if (turnKey && turnKey !== lastTurnKey) {
       lastTurnKey = turnKey;
       expandedSet.clear();
@@ -608,7 +623,6 @@ async function pollOnce() {
       }
     }
 
-    // 输出完毕（active 从 true -> false）：立即自动收起思维链并隐藏
     if (wasActive && !banner.active) {
       expandedSet.clear();
       setCollapsedState(root, true);
@@ -617,7 +631,8 @@ async function pollOnce() {
     }
     wasActive = Boolean(banner.active);
 
-    const shouldShow = (banner.active && rows.length > 0) || expandedSet.size > 0;
+    // 严格规则：仅在当前会话匹配且该会话 AI 正在操作时展示胶囊，否则彻底隐藏
+    const shouldShow = Boolean(snap.matched && banner.active && rows.length > 0);
     if (!shouldShow) {
       root.classList.add('is-hidden');
       return;
@@ -626,24 +641,6 @@ async function pollOnce() {
 
     const theme = resolveModelTheme(snap.model || '');
     applyTheme(root, theme);
-
-    const sel = root.querySelector('#tc-session-select');
-    const sessions = snap.sessions || [];
-    if (sel && sessions.length > 0) {
-      const curVal = autoFollow ? '' : (selectedId || snap.activeId);
-      const opts = ['<option value="">🟢 自动跟随最新活跃</option>'].concat(
-        sessions.slice(0, 12).map((s) => {
-          const dot = s.is_active ? '🟢 ' : '';
-          return `<option value="${esc(s.id)}" ${s.id === curVal ? 'selected' : ''}>${dot}${esc(s.title)}</option>`;
-        })
-      );
-      const nextSelHtml = opts.join('');
-      if (sel.dataset.lastHtml !== nextSelHtml) {
-        sel.innerHTML = nextSelHtml;
-        sel.dataset.lastHtml = nextSelHtml;
-        sel.value = curVal;
-      }
-    }
 
     const hash = `${snap.activeId}|${turnKey}|${theme}|${rows.length}|${banner.text}|${rows.length ? JSON.stringify(rows[rows.length - 1]) : ''}`;
     if (hash === lastHash) return;

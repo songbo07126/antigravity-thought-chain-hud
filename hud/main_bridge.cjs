@@ -175,6 +175,7 @@ function listSessions(limit = 20) {
       try { mtimeMs = Math.max(...files.map((f) => fs.statSync(f).mtimeMs)); } catch { continue; }
 
       let title = '';
+      let firstUserSnippet = '';
       try {
         const head = fs.readFileSync(files[0], 'utf8').split(/\r?\n/).slice(0, 20);
         for (const ln of head) {
@@ -185,6 +186,7 @@ function listSessions(limit = 20) {
               const cleaned = cleanUserPrompt(String(obj.content || ''));
               if (cleaned) {
                 title = cleaned.split(/\r?\n/)[0].slice(0, 44);
+                firstUserSnippet = cleaned.replace(/\s+/g, ' ').slice(0, 60);
                 break;
               }
             }
@@ -199,6 +201,7 @@ function listSessions(limit = 20) {
         conv_id: ent.name,
         flavor: label,
         title,
+        firstUserSnippet,
         mtimeMs,
         updated_ago: updatedAgo,
         is_active: updatedAgo < 15,
@@ -209,17 +212,55 @@ function listSessions(limit = 20) {
   return sessions.slice(0, limit);
 }
 
-function getSnapshot(requestedId) {
+/** 根据渲染层传来的当前会话线索（URL UUID / 活跃标题 / 对话文本片段）精确匹配用户当前所在会话 */
+function matchCurrentSession(sessions, viewHint) {
+  if (!viewHint || typeof viewHint !== 'object') return null;
+
+  const hintUuid = String(viewHint.uuid || '').toLowerCase();
+  if (hintUuid) {
+    const byId = sessions.find((s) => s.conv_id.toLowerCase() === hintUuid);
+    if (byId) return byId;
+  }
+
+  const chatText = String(viewHint.chatText || '').replace(/\s+/g, ' ');
+  if (chatText) {
+    // 优先匹配最近刚更新且用户提示词出现在当前聊天内容中的会话
+    for (const s of sessions) {
+      if (s.firstUserSnippet && s.firstUserSnippet.length >= 4 && chatText.includes(s.firstUserSnippet)) {
+        return s;
+      }
+    }
+  }
+
+  const activeSidebarTitle = String(viewHint.activeTitle || '').replace(/\s+/g, ' ').trim();
+  if (activeSidebarTitle) {
+    for (const s of sessions) {
+      if (s.title && activeSidebarTitle.includes(s.title.slice(0, 16))) {
+        return s;
+      }
+    }
+  }
+
+  return null;
+}
+
+function getSnapshot(viewHint) {
   const sessions = listSessions(20);
   if (sessions.length === 0) {
-    return { sessions: [], activeId: '', model: '', turnKey: '', rows: [], banner: { text: '等待任务运行...', active: false } };
+    return { matched: false, activeId: '', model: '', turnKey: '', rows: [], banner: { text: '', active: false } };
   }
-  const active = sessions.find((s) => s.id === requestedId) || sessions[0];
-  const rootObj = getBrainRoots().find((r) => r.label === active.flavor);
+
+  const target = matchCurrentSession(sessions, viewHint);
+  if (!target) {
+    // 用户不在已知会话内（例如在欢迎页、新建空白对话或未匹配到当前会话）-> 不展示胶囊
+    return { matched: false, activeId: '', model: '', turnKey: '', rows: [], banner: { text: '', active: false } };
+  }
+
+  const rootObj = getBrainRoots().find((r) => r.label === target.flavor);
   if (!rootObj) {
-    return { sessions, activeId: active.id, model: '', turnKey: '', rows: [], banner: { text: '等待任务运行...', active: false } };
+    return { matched: false, activeId: '', model: '', turnKey: '', rows: [], banner: { text: '', active: false } };
   }
-  const files = findTranscriptFiles(path.join(rootObj.dir, active.conv_id));
+  const files = findTranscriptFiles(path.join(rootObj.dir, target.conv_id));
   const records = readJsonlRecords(files, 160);
   const rows = [];
   let prevFp = null;
@@ -227,7 +268,7 @@ function getSnapshot(requestedId) {
   let detectedModel = '';
 
   let startIdx = 0;
-  let turnKey = `${active.id}:0`;
+  let turnKey = `${target.id}:0`;
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i];
     if (!detectedModel) {
@@ -236,7 +277,7 @@ function getSnapshot(requestedId) {
     }
     if (r.type === 'USER_INPUT' || r.source === 'USER_EXPLICIT') {
       startIdx = i + 1;
-      turnKey = `${active.id}:${r.step_index ?? i}`;
+      turnKey = `${target.id}:${r.step_index ?? i}`;
       break;
     }
   }
@@ -305,7 +346,6 @@ function getSnapshot(requestedId) {
     }
   }
 
-  // 一旦最后一条有效记录是已完成的最终回复（PLANNER_RESPONSE 且无后续 tool_calls），立即判定本轮输出完毕
   const lastIsFinalAnswer = Boolean(
     lastMeaningful &&
     String(lastMeaningful.type || '') === 'PLANNER_RESPONSE' &&
@@ -315,7 +355,7 @@ function getSnapshot(requestedId) {
 
   const tailRows = rows.slice(-40);
   const lastRow = tailRows.length > 0 ? tailRows[tailRows.length - 1] : null;
-  const isRunningNow = !lastIsFinalAnswer && (anyRunning || active.is_active);
+  const isRunningNow = !lastIsFinalAnswer && (anyRunning || target.is_active);
   let bannerText = '思考链监控就绪';
   if (lastRow) {
     bannerText = isRunningNow
@@ -324,8 +364,8 @@ function getSnapshot(requestedId) {
   }
 
   return {
-    sessions,
-    activeId: active.id,
+    matched: true,
+    activeId: target.id,
     model: detectedModel,
     turnKey,
     rows: tailRows,
@@ -340,15 +380,15 @@ function initMainBridge() {
   try {
     const { ipcMain } = require('electron');
     if (ipcMain && typeof ipcMain.handle === 'function') {
-      ipcMain.handle('thought-chain-hud:snapshot', (_event, reqId) => {
+      ipcMain.handle('thought-chain-hud:snapshot', (_event, viewHint) => {
         if (!loggedConnect) {
           loggedConnect = true;
           try { console.log('[TCHUD] renderer connected'); } catch { /* ignore */ }
         }
         try {
-          return getSnapshot(typeof reqId === 'string' ? reqId : '');
+          return getSnapshot(viewHint);
         } catch (err) {
-          return { sessions: [], activeId: '', model: '', turnKey: '', rows: [], banner: { text: '读取日志异常', active: false }, error: err.message };
+          return { matched: false, activeId: '', model: '', turnKey: '', rows: [], banner: { text: '', active: false }, error: err.message };
         }
       });
     }
