@@ -35,7 +35,7 @@ function findTranscriptFiles(convDir) {
   const logsDir = path.join(convDir, '.system_generated', 'logs');
   if (!fs.existsSync(logsDir)) return [];
   for (const fname of ['transcript_full.jsonl', 'transcript.jsonl']) {
-    const fpath = path.join(logsDir, fname);
+    const fpath = joinSafe(logsDir, fname);
     try {
       if (fs.existsSync(fpath) && fs.statSync(fpath).isFile() && fs.statSync(fpath).size > 0) {
         return [fpath];
@@ -56,6 +56,10 @@ function findTranscriptFiles(convDir) {
     }
   }
   return [];
+}
+
+function joinSafe(a, b) {
+  return path.join(a, b);
 }
 
 function cleanUserPrompt(raw) {
@@ -201,7 +205,7 @@ function listSessions(limit = 20) {
         title,
         mtimeMs,
         updated_ago: updatedAgo,
-        is_active: updatedAgo < 15,
+        is_active: updatedAgo < 12,
       });
     }
   }
@@ -212,12 +216,12 @@ function listSessions(limit = 20) {
 function getSnapshot(requestedId) {
   const sessions = listSessions(20);
   if (sessions.length === 0) {
-    return { sessions: [], activeId: '', model: '', rows: [], banner: { text: '等待任务运行...', active: false } };
+    return { sessions: [], activeId: '', model: '', turnKey: '', rows: [], banner: { text: '等待任务运行...', active: false } };
   }
   const active = sessions.find((s) => s.id === requestedId) || sessions[0];
   const rootObj = getBrainRoots().find((r) => r.label === active.flavor);
   if (!rootObj) {
-    return { sessions, activeId: active.id, model: '', rows: [], banner: { text: '等待任务运行...', active: false } };
+    return { sessions, activeId: active.id, model: '', turnKey: '', rows: [], banner: { text: '等待任务运行...', active: false } };
   }
   const files = findTranscriptFiles(path.join(rootObj.dir, active.conv_id));
   const records = readJsonlRecords(files, 160);
@@ -227,6 +231,7 @@ function getSnapshot(requestedId) {
   let detectedModel = '';
 
   let startIdx = 0;
+  let turnKey = `${active.id}:0`;
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i];
     if (!detectedModel) {
@@ -235,15 +240,18 @@ function getSnapshot(requestedId) {
     }
     if (r.type === 'USER_INPUT' || r.source === 'USER_EXPLICIT') {
       startIdx = i + 1;
+      turnKey = `${active.id}:${r.step_index ?? i}`;
       break;
     }
   }
   const recent = records.slice(startIdx);
 
   let anyRunning = false;
+  let lastMeaningful = null;
   for (const r of recent) {
     const rtype = String(r.type || 'UNKNOWN');
     if (BOOKKEEPING_TYPES.has(rtype)) continue;
+    lastMeaningful = r;
     const status = String(r.status || 'DONE');
     if (status.toUpperCase() === 'RUNNING') anyRunning = true;
     if (r.model || r.model_name || r.modelName) {
@@ -301,9 +309,17 @@ function getSnapshot(requestedId) {
     }
   }
 
+  // 一旦最后一条有效记录是已完成的最终回复（PLANNER_RESPONSE 且无后续 tool_calls），立即判定本轮输出完毕
+  const lastIsFinalAnswer = Boolean(
+    lastMeaningful &&
+    String(lastMeaningful.type || '') === 'PLANNER_RESPONSE' &&
+    String(lastMeaningful.status || 'DONE').toUpperCase() !== 'RUNNING' &&
+    (!Array.isArray(lastMeaningful.tool_calls) || lastMeaningful.tool_calls.length === 0)
+  );
+
   const tailRows = rows.slice(-40);
   const lastRow = tailRows.length > 0 ? tailRows[tailRows.length - 1] : null;
-  const isRunningNow = anyRunning || active.is_active;
+  const isRunningNow = !lastIsFinalAnswer && (anyRunning || active.is_active);
   let bannerText = '思考链监控就绪';
   if (lastRow) {
     bannerText = isRunningNow
@@ -315,6 +331,7 @@ function getSnapshot(requestedId) {
     sessions,
     activeId: active.id,
     model: detectedModel,
+    turnKey,
     rows: tailRows,
     banner: { text: bannerText.slice(0, 72), active: isRunningNow, count: tailRows.length },
   };
@@ -335,7 +352,7 @@ function initMainBridge() {
         try {
           return getSnapshot(typeof reqId === 'string' ? reqId : '');
         } catch (err) {
-          return { sessions: [], activeId: '', model: '', rows: [], banner: { text: '读取日志异常', active: false }, error: err.message };
+          return { sessions: [], activeId: '', model: '', turnKey: '', rows: [], banner: { text: '读取日志异常', active: false }, error: err.message };
         }
       });
     }

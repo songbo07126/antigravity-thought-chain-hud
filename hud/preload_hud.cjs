@@ -16,6 +16,8 @@ let collapsed = false;
 let selectedId = '';
 let autoFollow = true;
 let lastHash = '';
+let lastTurnKey = '';
+let wasActive = false;
 let currentTheme = 'flash';
 let fxLoopRunning = false;
 const expandedSet = new Set();
@@ -342,7 +344,6 @@ function iconFor(kind) {
   }
 }
 
-/** 胶囊内部轻量粒子动画（复刻 agy-capsule 五模型流星/彗星/星尘/星云效果） */
 function startParticleEngine(root) {
   if (fxLoopRunning) return;
   fxLoopRunning = true;
@@ -514,6 +515,14 @@ function findComposerAnchor() {
   return null;
 }
 
+function setCollapsedState(root, nextCollapsed) {
+  collapsed = nextCollapsed;
+  const btn = root.querySelector('#tc-banner-btn');
+  const listEl = root.querySelector('#tc-list');
+  if (btn) btn.classList.toggle('is-collapsed', collapsed);
+  if (listEl) listEl.classList.toggle('is-collapsed', collapsed);
+}
+
 function ensureMounted() {
   if (!document.body) return null;
   injectStyles();
@@ -540,10 +549,7 @@ function ensureMounted() {
 
     const btn = root.querySelector('#tc-banner-btn');
     btn.addEventListener('click', () => {
-      collapsed = !collapsed;
-      btn.classList.toggle('is-collapsed', collapsed);
-      const listEl = root.querySelector('#tc-list');
-      if (listEl) listEl.classList.toggle('is-collapsed', collapsed);
+      setCollapsedState(root, !collapsed);
     });
 
     const sel = root.querySelector('#tc-session-select');
@@ -591,6 +597,25 @@ async function pollOnce() {
 
     const rows = snap.rows || [];
     const banner = snap.banner || { text: '', active: false };
+    const turnKey = snap.turnKey || '';
+
+    // 检测到新一轮对话启动：清空上一轮的展开状态并自动展开实时思考链
+    if (turnKey && turnKey !== lastTurnKey) {
+      lastTurnKey = turnKey;
+      expandedSet.clear();
+      if (banner.active) {
+        setCollapsedState(root, false);
+      }
+    }
+
+    // 输出完毕（active 从 true -> false）：立即自动收起思维链并隐藏
+    if (wasActive && !banner.active) {
+      expandedSet.clear();
+      setCollapsedState(root, true);
+    } else if (!wasActive && banner.active) {
+      setCollapsedState(root, false);
+    }
+    wasActive = Boolean(banner.active);
 
     const shouldShow = (banner.active && rows.length > 0) || expandedSet.size > 0;
     if (!shouldShow) {
@@ -620,7 +645,7 @@ async function pollOnce() {
       }
     }
 
-    const hash = `${snap.activeId}|${theme}|${rows.length}|${banner.text}|${rows.length ? JSON.stringify(rows[rows.length - 1]) : ''}`;
+    const hash = `${snap.activeId}|${turnKey}|${theme}|${rows.length}|${banner.text}|${rows.length ? JSON.stringify(rows[rows.length - 1]) : ''}`;
     if (hash === lastHash) return;
     lastHash = hash;
 
