@@ -54,16 +54,49 @@ function stripBlock(content) {
   return content.replace(re, '\n');
 }
 
-/** 用于主进程 dist/main.js（非沙箱，保持外部 require，避免覆盖 module.exports） */
 function buildInjectedBlock(targetScriptPath) {
   const escaped = targetScriptPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   return `\n${BLOCK_BEGIN}\ntry { require('${escaped}'); } catch (e) { try { console.error('[TCHUD] main load failed:', e); } catch (_) {} }\n${BLOCK_END}\n`;
 }
 
-/** 用于沙箱渲染层 dist/preload.js（Electron 20+ sandbox:true 禁止 require 外部绝对路径，必须内联源码） */
 function buildInlineBlock(sourceCode) {
   const cleaned = String(sourceCode || '').replace(/^\uFEFF/, '').trim();
   return `\n${BLOCK_BEGIN}\n;(function () {\n  try {\n${cleaned}\n  } catch (e) {\n    try { console.error('[TCHUD] preload error:', e); } catch (_) {}\n  }\n})();\n${BLOCK_END}\n`;
+}
+
+function sleepMs(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {}
+  }
+}
+
+function replaceFileWithRetry(tmpPath, destPath) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      fs.renameSync(tmpPath, destPath);
+      return;
+    } catch (err) {
+      lastErr = err;
+      if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
+        sleepMs(350);
+        try {
+          fs.copyFileSync(tmpPath, destPath);
+          try { fs.unlinkSync(tmpPath); } catch { /* ignore */ }
+          return;
+        } catch (copyErr) {
+          lastErr = copyErr;
+          sleepMs(350);
+        }
+      } else {
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
 }
 
 function patchAsar(asarPath, replacements) {
@@ -116,7 +149,7 @@ function patchAsar(asarPath, replacements) {
   const outBuf = Buffer.concat([preamble, paddedHeaderBuf, ...chunks]);
   const tmpPath = `${asarPath}.thought-tmp`;
   fs.writeFileSync(tmpPath, outBuf);
-  fs.renameSync(tmpPath, asarPath);
+  replaceFileWithRetry(tmpPath, asarPath);
 
   return { matched, totalBytes: outBuf.length };
 }

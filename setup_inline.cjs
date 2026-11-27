@@ -7,9 +7,17 @@ const { execSync, spawn } = require('node:child_process');
 const { patchAsar, stripBlock, buildInjectedBlock, buildInlineBlock } = require('./asar_patcher.cjs');
 
 const homeDir = process.env.TEST_HOME_OVERRIDE || os.homedir();
-// 独立存放目录，避免与侧边栏插件 thought-chain-monitor 重装/卸载时互相覆盖删除
 const hudInstallDir = path.join(homeDir, '.gemini', 'config', 'plugins', 'thought-chain-inline-hud', 'hud');
 const srcHudDir = path.join(__dirname, 'hud');
+
+function sleepMs(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {}
+  }
+}
 
 function findAsarPath() {
   const customIdx = process.argv.indexOf('--asar');
@@ -31,12 +39,22 @@ function findAsarPath() {
   return null;
 }
 
-function killAntigravity() {
+function killAndWaitUnlock(asarPath) {
   if (process.platform !== 'win32' || process.env.TEST_HOME_OVERRIDE) return;
   try {
-    execSync('taskkill /F /IM Antigravity.exe >nul 2>nul', { stdio: 'ignore' });
+    execSync('taskkill /F /T /IM Antigravity.exe >nul 2>nul', { stdio: 'ignore' });
   } catch {
     // not running
+  }
+  // 等待 Windows 彻底释放 app.asar 文件句柄（最多约 6 秒）
+  for (let i = 0; i < 20; i++) {
+    try {
+      const fd = fs.openSync(asarPath, 'r+');
+      fs.closeSync(fd);
+      return;
+    } catch {
+      sleepMs(300);
+    }
   }
 }
 
@@ -71,23 +89,28 @@ function run() {
   }
   console.log('[1/3] 已定位 app.asar:', asarPath);
 
-  killAntigravity();
+  killAndWaitUnlock(asarPath);
 
   if (isUninstall) {
-    const res = patchAsar(asarPath, {
-      'dist/main.js': (txt) => stripBlock(txt),
-      'dist/preload.js': (txt) => stripBlock(txt),
-    });
-    if (fs.existsSync(hudInstallDir)) {
-      fs.rmSync(path.dirname(hudInstallDir), { recursive: true, force: true });
+    try {
+      const res = patchAsar(asarPath, {
+        'dist/main.js': (txt) => stripBlock(txt),
+        'dist/preload.js': (txt) => stripBlock(txt),
+      });
+      if (fs.existsSync(hudInstallDir)) {
+        fs.rmSync(path.dirname(hudInstallDir), { recursive: true, force: true });
+      }
+      console.log('[2/3] 已无损清除注入块 (猫猫观察窗与汉化补丁保持完好):', Object.keys(res.matched).join(', '));
+      console.log('[3/3] 卸载完成！');
+      relaunchAntigravity(asarPath);
+    } catch (err) {
+      console.error('\n[错误] 写入 app.asar 被系统拦截:', err.message);
+      console.error('请先手动彻底退出 Antigravity（包括右下角托盘图标），再重新双击本脚本！');
+      process.exit(1);
     }
-    console.log('[2/3] 已无损清除注入块 (猫猫观察窗与汉化补丁保持完好):', Object.keys(res.matched).join(', '));
-    console.log('[3/3] 卸载完成！');
-    relaunchAntigravity(asarPath);
     return;
   }
 
-  // 复制 hud 脚本到独立目录
   fs.mkdirSync(hudInstallDir, { recursive: true });
   fs.cpSync(srcHudDir, hudInstallDir, { recursive: true, force: true });
   const mainBridgePath = path.join(hudInstallDir, 'main_bridge.cjs');
@@ -99,24 +122,28 @@ function run() {
     fs.copyFileSync(asarPath, bakPath);
   }
 
-  // main.js 保持外部 require；preload.js 内联源码以绕过 Electron sandbox:true 限制
-  const res = patchAsar(asarPath, {
-    'dist/main.js': (txt) => stripBlock(txt) + buildInjectedBlock(mainBridgePath),
-    'dist/preload.js': (txt) => stripBlock(txt) + buildInlineBlock(preloadSource),
-  });
+  try {
+    const res = patchAsar(asarPath, {
+      'dist/main.js': (txt) => stripBlock(txt) + buildInjectedBlock(mainBridgePath),
+      'dist/preload.js': (txt) => stripBlock(txt) + buildInlineBlock(preloadSource),
+    });
 
-  if (!res.matched['dist/main.js'] || !res.matched['dist/preload.js']) {
-    console.error('[错误] 未在 app.asar 内找到 dist/main.js 或 dist/preload.js，未作破坏性修改。');
+    if (!res.matched['dist/main.js'] || !res.matched['dist/preload.js']) {
+      console.error('[错误] 未在 app.asar 内找到 dist/main.js 或 dist/preload.js，未作破坏性修改。');
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error('\n[错误] 写入 app.asar 被占用或权限拦截:', err.message);
+    console.error('请先手动彻底退出 Antigravity（包括右下角系统托盘图标），然后再双击一次本脚本即可！');
     process.exit(1);
   }
 
   console.log('[3/3] 已无损注入 dist/main.js (require) 与 dist/preload.js (沙箱内联)！\n');
   console.log('========================================================');
-  console.log('  安装成功 (v2)！');
-  console.log('  1. 打开 Antigravity 进入任意对话，输入框正上方即显示');
-  console.log('     带暖金边框的可折叠思考链时间线；');
-  console.log('  2. 日志验证：main.log 中出现 [TCHUD] renderer connected');
-  console.log('     即确认沙箱渲染层已成功连通主进程 IPC。');
+  console.log('  安装成功 (v2.5)！');
+  console.log('  1. 打开 Antigravity 进入任意对话并发送请求，输入框上方即显现');
+  console.log('     带五模型粒子动效的思考链时间线；');
+  console.log('  2. 空闲时自动隐藏，不占首页或对话空间。');
   console.log('========================================================');
   relaunchAntigravity(asarPath);
 }
