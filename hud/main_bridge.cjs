@@ -201,7 +201,7 @@ function listSessions(limit = 20) {
         title,
         mtimeMs,
         updated_ago: updatedAgo,
-        is_active: updatedAgo < 25,
+        is_active: updatedAgo < 15,
       });
     }
   }
@@ -212,32 +212,43 @@ function listSessions(limit = 20) {
 function getSnapshot(requestedId) {
   const sessions = listSessions(20);
   if (sessions.length === 0) {
-    return { sessions: [], activeId: '', rows: [], banner: { text: '等待任务运行...', active: false } };
+    return { sessions: [], activeId: '', model: '', rows: [], banner: { text: '等待任务运行...', active: false } };
   }
   const active = sessions.find((s) => s.id === requestedId) || sessions[0];
   const rootObj = getBrainRoots().find((r) => r.label === active.flavor);
   if (!rootObj) {
-    return { sessions, activeId: active.id, rows: [], banner: { text: '等待任务运行...', active: false } };
+    return { sessions, activeId: active.id, model: '', rows: [], banner: { text: '等待任务运行...', active: false } };
   }
   const files = findTranscriptFiles(path.join(rootObj.dir, active.conv_id));
   const records = readJsonlRecords(files, 160);
   const rows = [];
   let prevFp = null;
   let repeatStreak = 0;
+  let detectedModel = '';
 
   let startIdx = 0;
   for (let i = records.length - 1; i >= 0; i--) {
-    if (records[i].type === 'USER_INPUT' || records[i].source === 'USER_EXPLICIT') {
+    const r = records[i];
+    if (!detectedModel) {
+      const m = r.model || r.model_name || r.modelName || '';
+      if (m) detectedModel = String(m);
+    }
+    if (r.type === 'USER_INPUT' || r.source === 'USER_EXPLICIT') {
       startIdx = i + 1;
       break;
     }
   }
   const recent = records.slice(startIdx);
 
+  let anyRunning = false;
   for (const r of recent) {
     const rtype = String(r.type || 'UNKNOWN');
     if (BOOKKEEPING_TYPES.has(rtype)) continue;
     const status = String(r.status || 'DONE');
+    if (status.toUpperCase() === 'RUNNING') anyRunning = true;
+    if (r.model || r.model_name || r.modelName) {
+      detectedModel = String(r.model || r.model_name || r.modelName);
+    }
     const stepIdx = Number(r.step_index) || 0;
     const thinking = String(r.thinking || '').trim();
     const rawContent =
@@ -292,11 +303,10 @@ function getSnapshot(requestedId) {
 
   const tailRows = rows.slice(-40);
   const lastRow = tailRows.length > 0 ? tailRows[tailRows.length - 1] : null;
+  const isRunningNow = anyRunning || active.is_active;
   let bannerText = '思考链监控就绪';
-  let bannerActive = active.is_active;
   if (lastRow) {
-    bannerActive = active.is_active || lastRow.status === 'RUNNING';
-    bannerText = bannerActive
+    bannerText = isRunningNow
       ? `正在${lastRow.label} · ${lastRow.summary}`
       : `${lastRow.label} · ${lastRow.summary}`;
   }
@@ -304,8 +314,9 @@ function getSnapshot(requestedId) {
   return {
     sessions,
     activeId: active.id,
+    model: detectedModel,
     rows: tailRows,
-    banner: { text: bannerText.slice(0, 72), active: bannerActive, count: tailRows.length },
+    banner: { text: bannerText.slice(0, 72), active: isRunningNow, count: tailRows.length },
   };
 }
 
@@ -324,7 +335,7 @@ function initMainBridge() {
         try {
           return getSnapshot(typeof reqId === 'string' ? reqId : '');
         } catch (err) {
-          return { sessions: [], activeId: '', rows: [], banner: { text: '读取日志异常', active: false }, error: err.message };
+          return { sessions: [], activeId: '', model: '', rows: [], banner: { text: '读取日志异常', active: false }, error: err.message };
         }
       });
     }

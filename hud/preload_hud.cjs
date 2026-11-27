@@ -16,7 +16,57 @@ let collapsed = false;
 let selectedId = '';
 let autoFollow = true;
 let lastHash = '';
+let currentTheme = 'flash';
+let fxLoopRunning = false;
 const expandedSet = new Set();
+
+const MODEL_FX = {
+  neon: {
+    mode: 'streak',
+    count: 9,
+    speedMin: 1.4,
+    speedMax: 2.6,
+    head: 'rgba(255, 224, 232, 0.95)',
+    tail: 'rgba(244, 78, 122, 0.0)',
+    glow: 'rgba(244, 78, 122, 0.7)',
+  },
+  argon: {
+    mode: 'comet',
+    count: 11,
+    speedMin: 1.1,
+    speedMax: 2.2,
+    head: 'rgba(240, 236, 255, 0.96)',
+    tail: 'rgba(138, 110, 248, 0.0)',
+    glow: 'rgba(148, 122, 255, 0.8)',
+  },
+  hydrogen: {
+    mode: 'stardust',
+    count: 16,
+    speedMin: 0.2,
+    speedMax: 0.55,
+    head: 'rgba(220, 248, 255, 0.9)',
+    tail: 'rgba(56, 182, 214, 0.25)',
+    glow: 'rgba(56, 182, 214, 0.65)',
+  },
+  carbon: {
+    mode: 'nebula',
+    count: 12,
+    speedMin: 0.15,
+    speedMax: 0.45,
+    head: 'rgba(245, 220, 188, 0.82)',
+    tail: 'rgba(179, 137, 86, 0.2)',
+    glow: 'rgba(196, 152, 98, 0.55)',
+  },
+  flash: {
+    mode: 'streak',
+    count: 10,
+    speedMin: 1.5,
+    speedMax: 2.8,
+    head: 'rgba(255, 244, 200, 0.95)',
+    tail: 'rgba(227, 178, 50, 0.0)',
+    glow: 'rgba(227, 178, 50, 0.75)',
+  },
+};
 
 function injectStyles() {
   if (document.getElementById(STYLE_ID)) return;
@@ -26,12 +76,46 @@ function injectStyles() {
     #${ROOT_ID} {
       width: 100%;
       max-width: 820px;
-      margin: 0 auto 8px auto;
+      margin: 0 auto 6px auto;
       padding: 0 4px;
       box-sizing: border-box;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
       z-index: 40;
       pointer-events: none;
+      --tc-border: rgba(217, 167, 38, 0.80);
+      --tc-glow: rgba(217, 167, 38, 0.24);
+      --tc-grad: linear-gradient(90deg, rgba(42, 33, 10, 0.92) 0%, rgba(132, 98, 20, 0.85) 68%, rgba(28, 23, 14, 0.92) 100%);
+      --tc-dot: #e3b232;
+    }
+    #${ROOT_ID}.theme-neon {
+      --tc-border: rgba(232, 72, 112, 0.84);
+      --tc-glow: rgba(232, 72, 112, 0.26);
+      --tc-grad: linear-gradient(90deg, rgba(52, 14, 28, 0.94) 0%, rgba(146, 34, 68, 0.86) 70%, rgba(30, 14, 22, 0.94) 100%);
+      --tc-dot: #f0527b;
+    }
+    #${ROOT_ID}.theme-argon {
+      --tc-border: rgba(130, 102, 242, 0.86);
+      --tc-glow: rgba(130, 102, 242, 0.28);
+      --tc-grad: linear-gradient(90deg, rgba(22, 18, 58, 0.94) 0%, rgba(78, 52, 168, 0.88) 70%, rgba(18, 16, 40, 0.94) 100%);
+      --tc-dot: #8c70ff;
+    }
+    #${ROOT_ID}.theme-hydrogen {
+      --tc-border: rgba(46, 164, 194, 0.84);
+      --tc-glow: rgba(46, 164, 194, 0.26);
+      --tc-grad: linear-gradient(90deg, rgba(12, 38, 54, 0.94) 0%, rgba(28, 108, 134, 0.88) 70%, rgba(14, 28, 38, 0.94) 100%);
+      --tc-dot: #38b6d6;
+    }
+    #${ROOT_ID}.theme-carbon {
+      --tc-border: rgba(168, 130, 84, 0.78);
+      --tc-glow: rgba(168, 130, 84, 0.22);
+      --tc-grad: radial-gradient(circle at 46% 50%, rgba(122, 94, 64, 0.58) 0%, rgba(24, 22, 20, 0.94) 55%, rgba(18, 17, 16, 0.96) 100%);
+      --tc-dot: #b38956;
+    }
+    #${ROOT_ID}.theme-flash {
+      --tc-border: rgba(217, 167, 38, 0.84);
+      --tc-glow: rgba(217, 167, 38, 0.25);
+      --tc-grad: linear-gradient(90deg, rgba(44, 34, 10, 0.94) 0%, rgba(138, 102, 20, 0.86) 70%, rgba(26, 22, 12, 0.94) 100%);
+      --tc-dot: #e3b232;
     }
     #${ROOT_ID}.is-hidden {
       display: none !important;
@@ -47,34 +131,54 @@ function injectStyles() {
       display: flex;
       align-items: center;
       gap: 8px;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
       flex-wrap: wrap;
       pointer-events: none;
     }
     .tc-banner-btn {
       pointer-events: auto;
+      position: relative;
+      overflow: hidden;
       display: inline-flex;
       align-items: center;
       gap: 8px;
       max-width: 100%;
-      padding: 5px 12px;
-      background: rgba(15, 21, 35, 0.86);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(214, 173, 102, 0.80);
-      box-shadow: 0 0 12px rgba(214, 173, 102, 0.16);
-      border-radius: 8px;
-      color: #eef3fb;
+      padding: 5px 13px;
+      background: var(--tc-grad);
+      border: 1px solid var(--tc-border);
+      box-shadow: 0 0 14px var(--tc-glow);
+      border-radius: 999px;
+      color: #f4f7fc;
       font-size: 12.5px;
       font-weight: 500;
       cursor: pointer;
       user-select: none;
-      transition: background 0.14s ease;
+      transition: filter 0.14s ease, border-color 0.25s ease;
     }
-    .tc-banner-btn:hover { background: rgba(25, 34, 54, 0.95); }
+    .tc-banner-btn:hover { filter: brightness(1.12); }
+    .tc-fx-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .tc-banner-btn > *:not(.tc-fx-canvas) {
+      position: relative;
+      z-index: 1;
+    }
+    .tc-model-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--tc-dot);
+      box-shadow: 0 0 7px var(--tc-dot);
+      flex-shrink: 0;
+    }
     .tc-chev {
       font-size: 11px;
-      color: #9ba9c4;
+      color: rgba(240, 244, 252, 0.85);
       transition: transform 0.15s ease;
       flex-shrink: 0;
     }
@@ -83,19 +187,20 @@ function injectStyles() {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      max-width: 480px;
+      max-width: 470px;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     }
     .tc-session-select {
       pointer-events: auto;
-      background: rgba(15, 21, 35, 0.76);
+      background: rgba(15, 21, 35, 0.78);
       color: #9ba9c4;
       border: 1px solid rgba(139, 158, 194, 0.24);
-      border-radius: 6px;
-      padding: 3px 6px;
+      border-radius: 999px;
+      padding: 3px 9px;
       font-size: 11px;
-      max-width: 190px;
+      max-width: 180px;
       outline: none;
-      opacity: 0.78;
+      opacity: 0.74;
       transition: opacity 0.15s;
     }
     .tc-session-select:hover, .tc-session-select:focus { opacity: 1; color: #e6edf7; }
@@ -104,7 +209,7 @@ function injectStyles() {
       display: flex;
       flex-direction: column;
       gap: 5px;
-      max-height: 220px;
+      max-height: 210px;
       overflow-y: auto;
       padding-right: 4px;
     }
@@ -133,7 +238,7 @@ function injectStyles() {
     }
     .tc-pill:hover {
       background: rgba(28, 37, 58, 0.94);
-      border-color: rgba(139, 158, 194, 0.30);
+      border-color: var(--tc-border);
     }
     .tc-ico {
       display: inline-flex;
@@ -237,18 +342,151 @@ function iconFor(kind) {
   }
 }
 
-/** 判断当前是否在「欢迎页 / 新建空白对话页」，避免把旧对话的思考链盖在首页输入框上 */
+/** 胶囊内部轻量粒子动画（复刻 agy-capsule 五模型流星/彗星/星尘/星云效果） */
+function startParticleEngine(root) {
+  if (fxLoopRunning) return;
+  fxLoopRunning = true;
+  const particles = [];
+
+  function spawn(w, h, cfg, randomX) {
+    return {
+      x: randomX ? Math.random() * w : -20 - Math.random() * 40,
+      y: 3 + Math.random() * Math.max(8, h - 6),
+      vx: cfg.speedMin + Math.random() * (cfg.speedMax - cfg.speedMin),
+      vy: cfg.mode === 'stardust' || cfg.mode === 'nebula' ? (Math.random() - 0.5) * 0.18 : 0,
+      len: cfg.mode === 'comet' ? 14 + Math.random() * 18 : 16 + Math.random() * 24,
+      r: cfg.mode === 'stardust' ? 1 + Math.random() * 1.6 : 1.1 + Math.random() * 1.1,
+      alpha: 0.35 + Math.random() * 0.55,
+    };
+  }
+
+  function frame() {
+    requestAnimationFrame(frame);
+    if (!root || root.classList.contains('is-hidden')) return;
+    const canvas = root.querySelector('#tc-fx-canvas');
+    const btn = root.querySelector('#tc-banner-btn');
+    if (!canvas || !btn) return;
+    const rect = btn.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.round(rect.width * dpr);
+    const ch = Math.round(rect.height * dpr);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const w = rect.width;
+    const h = rect.height;
+    const cfg = MODEL_FX[currentTheme] || MODEL_FX.flash;
+
+    while (particles.length < cfg.count) {
+      particles.push(spawn(w, h, cfg, true));
+    }
+    if (particles.length > cfg.count) {
+      particles.length = cfg.count;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      if (p.y < 2 || p.y > h - 2) p.vy = -p.vy;
+      if (p.x > w + 30) {
+        particles[i] = spawn(w, h, cfg, false);
+        continue;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      if (cfg.mode === 'streak' || cfg.mode === 'comet') {
+        const g = ctx.createLinearGradient(p.x - p.len, p.y, p.x, p.y);
+        g.addColorStop(0, cfg.tail);
+        g.addColorStop(1, cfg.head);
+        ctx.strokeStyle = g;
+        ctx.lineWidth = cfg.mode === 'comet' ? 1.5 : 1.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x - p.len, p.y);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+
+        ctx.fillStyle = cfg.head;
+        ctx.shadowColor = cfg.glow;
+        ctx.shadowBlur = cfg.mode === 'comet' ? 6 : 4;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = cfg.head;
+        ctx.shadowColor = cfg.glow;
+        ctx.shadowBlur = 5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function resolveModelTheme(backendModel) {
+  const candidates = [];
+  if (backendModel) candidates.push(String(backendModel));
+  const btns = document.querySelectorAll('button, [role="button"]');
+  for (const b of btns) {
+    const rect = b.getBoundingClientRect();
+    if (rect.top > window.innerHeight * 0.65 && rect.height > 0 && rect.height < 48) {
+      const txt = (b.textContent || '').trim();
+      if (/\b(Neon|Argon|Hydrogen|Carbon|Flash)\b/i.test(txt)) {
+        candidates.unshift(txt);
+        break;
+      }
+    }
+  }
+  const combined = candidates.join(' ');
+  if (/neon/i.test(combined)) return 'neon';
+  if (/argon/i.test(combined)) return 'argon';
+  if (/hydrogen/i.test(combined)) return 'hydrogen';
+  if (/carbon/i.test(combined)) return 'carbon';
+  if (/flash/i.test(combined)) return 'flash';
+  return 'flash';
+}
+
+function applyTheme(root, theme) {
+  if (!root || currentTheme === theme) return;
+  root.classList.remove('theme-neon', 'theme-argon', 'theme-hydrogen', 'theme-carbon', 'theme-flash');
+  root.classList.add('theme-' + theme);
+  currentTheme = theme;
+}
+
 function isWelcomeOrEmptyPage() {
-  const bodyText = (document.body && document.body.innerText) ? document.body.innerText.slice(0, 600) : '';
-  if (/欢迎回来|Welcome back|Where should we start|我们从哪里继续/i.test(bodyText)) {
-    // 首页同时没有多条对话消息气泡时，判定为欢迎页
-    const msgCount = document.querySelectorAll('[data-testid*="message"], [data-testid*="turn"], article').length;
-    if (msgCount < 2) return true;
+  const headings = document.querySelectorAll('h1, h2, h3, [role="heading"]');
+  for (const h of headings) {
+    const t = (h.textContent || '').trim();
+    if (/欢迎回来|我们从哪里继续|Welcome back|Where should we start/i.test(t)) {
+      const rect = h.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) return true;
+    }
+  }
+  const btns = document.querySelectorAll('button, [role="button"]');
+  let starterHits = 0;
+  for (const b of btns) {
+    const t = (b.textContent || '').trim();
+    if (/Brief me on my meetings|Catch up on my recent meeting notes|Turn a doc into a slide deck/i.test(t)) {
+      starterHits += 1;
+      if (starterHits >= 2) return true;
+    }
   }
   return false;
 }
 
-/** 多级探测聊天输入框外层容器，确保插在输入框正上方且不遮挡输入区 */
 function findComposerAnchor() {
   const selectors = [
     '[data-testid="agent-input-box"]',
@@ -265,7 +503,6 @@ function findComposerAnchor() {
     const rect = el.getBoundingClientRect();
     if (rect.width > 240 && rect.bottom > window.innerHeight * 0.65) {
       let cur = el;
-      // 向上找最外层但高度不超过 240px 的输入卡片容器，防止插到输入框内部导致遮挡
       while (cur && cur.parentElement && cur.parentElement !== document.body) {
         const pRect = cur.parentElement.getBoundingClientRect();
         if (pRect.height > 240 || pRect.width > window.innerWidth * 0.92) break;
@@ -285,11 +522,14 @@ function ensureMounted() {
   if (!root) {
     root = document.createElement('div');
     root.id = ROOT_ID;
+    root.className = 'theme-flash is-hidden';
     root.innerHTML = `
       <div class="tc-top-bar">
         <button type="button" class="tc-banner-btn" id="tc-banner-btn">
+          <canvas class="tc-fx-canvas" id="tc-fx-canvas"></canvas>
           <span class="tc-chev">⌃</span>
-          <span class="tc-banner-text" id="tc-banner-text">思考链实时监控已就绪</span>
+          <span class="tc-model-dot"></span>
+          <span class="tc-banner-text" id="tc-banner-text">思考链实时监控</span>
         </button>
         <select class="tc-session-select" id="tc-session-select" title="切换主任务或后台子任务">
           <option value="">🟢 自动跟随最新活跃</option>
@@ -319,14 +559,9 @@ function ensureMounted() {
       lastHash = '';
       pollOnce();
     });
-  }
 
-  // 在欢迎页/空白新建页自动隐藏，绝不挡首页输入框
-  if (isWelcomeOrEmptyPage()) {
-    root.classList.add('is-hidden');
-    return root;
+    startParticleEngine(root);
   }
-  root.classList.remove('is-hidden');
 
   const anchor = findComposerAnchor();
   if (anchor && anchor.parentElement) {
@@ -343,10 +578,29 @@ function ensureMounted() {
 
 async function pollOnce() {
   const root = ensureMounted();
-  if (!root || root.classList.contains('is-hidden')) return;
+  if (!root) return;
+
+  if (isWelcomeOrEmptyPage()) {
+    root.classList.add('is-hidden');
+    return;
+  }
+
   try {
     const snap = await ipcRenderer.invoke('thought-chain-hud:snapshot', autoFollow ? '' : selectedId);
     if (!snap) return;
+
+    const rows = snap.rows || [];
+    const banner = snap.banner || { text: '', active: false };
+
+    const shouldShow = (banner.active && rows.length > 0) || expandedSet.size > 0;
+    if (!shouldShow) {
+      root.classList.add('is-hidden');
+      return;
+    }
+    root.classList.remove('is-hidden');
+
+    const theme = resolveModelTheme(snap.model || '');
+    applyTheme(root, theme);
 
     const sel = root.querySelector('#tc-session-select');
     const sessions = snap.sessions || [];
@@ -366,9 +620,7 @@ async function pollOnce() {
       }
     }
 
-    const rows = snap.rows || [];
-    const banner = snap.banner || { text: '思考链监控就绪' };
-    const hash = `${snap.activeId}|${rows.length}|${banner.text}|${rows.length ? JSON.stringify(rows[rows.length - 1]) : ''}`;
+    const hash = `${snap.activeId}|${theme}|${rows.length}|${banner.text}|${rows.length ? JSON.stringify(rows[rows.length - 1]) : ''}`;
     if (hash === lastHash) return;
     lastHash = hash;
 
@@ -379,11 +631,6 @@ async function pollOnce() {
     if (!listEl) return;
 
     const wasAtBottom = (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) < 40;
-
-    if (rows.length === 0) {
-      listEl.innerHTML = '';
-      return;
-    }
 
     listEl.innerHTML = rows.map((r, idx) => {
       const expCls = expandedSet.has(idx) ? ' is-exp' : '';
