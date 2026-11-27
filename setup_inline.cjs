@@ -39,22 +39,27 @@ function findAsarPath() {
   return null;
 }
 
+function isFileUnlocked(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r+');
+    fs.closeSync(fd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function killAndWaitUnlock(asarPath) {
   if (process.platform !== 'win32' || process.env.TEST_HOME_OVERRIDE) return;
+  if (isFileUnlocked(asarPath)) return;
   try {
     execSync('taskkill /F /T /IM Antigravity.exe >nul 2>nul', { stdio: 'ignore' });
   } catch {
     // not running
   }
-  // 等待 Windows 彻底释放 app.asar 文件句柄（最多约 6 秒）
   for (let i = 0; i < 20; i++) {
-    try {
-      const fd = fs.openSync(asarPath, 'r+');
-      fs.closeSync(fd);
-      return;
-    } catch {
-      sleepMs(300);
-    }
+    if (isFileUnlocked(asarPath)) return;
+    sleepMs(300);
   }
 }
 
@@ -74,10 +79,16 @@ function relaunchAntigravity(asarPath) {
 
 function run() {
   const isUninstall = process.argv.includes('--uninstall');
+  const noRelaunch = process.argv.includes('--no-relaunch');
+
   console.log('========================================================');
-  console.log(isUninstall
-    ? '  正在卸载「左侧聊天流思考链 HUD v2」补丁...'
-    : '  正在安装「左侧聊天流思考链 HUD v2」补丁 (适配 Electron 沙箱)');
+  if (isUninstall) {
+    console.log('  正在卸载「左侧聊天流思考链 HUD」补丁...');
+  } else if (noRelaunch) {
+    console.log('  正在覆盖更新「左侧聊天流思考链 HUD」(不自动重启)');
+  } else {
+    console.log('  正在安装「左侧聊天流思考链 HUD」补丁 (适配 Electron 沙箱)');
+  }
   console.log('========================================================\n');
 
   const asarPath = findAsarPath();
@@ -102,7 +113,7 @@ function run() {
       }
       console.log('[2/3] 已无损清除注入块 (猫猫观察窗与汉化补丁保持完好):', Object.keys(res.matched).join(', '));
       console.log('[3/3] 卸载完成！');
-      relaunchAntigravity(asarPath);
+      if (!noRelaunch) relaunchAntigravity(asarPath);
     } catch (err) {
       console.error('\n[错误] 写入 app.asar 被系统拦截:', err.message);
       console.error('请先手动彻底退出 Antigravity（包括右下角托盘图标），再重新双击本脚本！');
@@ -140,12 +151,18 @@ function run() {
 
   console.log('[3/3] 已无损注入 dist/main.js (require) 与 dist/preload.js (沙箱内联)！\n');
   console.log('========================================================');
-  console.log('  安装成功 (v2.5)！');
-  console.log('  1. 打开 Antigravity 进入任意对话并发送请求，输入框上方即显现');
-  console.log('     带五模型粒子动效的思考链时间线；');
-  console.log('  2. 空闲时自动隐藏，不占首页或对话空间。');
+  if (noRelaunch) {
+    console.log('  覆盖更新完成（未自动重启 Antigravity）！');
+    console.log('  下次手动打开 Antigravity 时新版本即自动生效。');
+  } else {
+    console.log('  安装成功 (v2.7.1)！');
+    console.log('  打开 Antigravity 进入对话并发送请求即可实时查看思考链，');
+    console.log('  输出完毕后自动收起隐藏。');
+  }
   console.log('========================================================');
-  relaunchAntigravity(asarPath);
+  if (!noRelaunch) {
+    relaunchAntigravity(asarPath);
+  }
 }
 
 run();

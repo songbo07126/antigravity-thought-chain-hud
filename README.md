@@ -43,6 +43,16 @@ Antigravity（反重力）客户端**本身没有原生的思考链展示**—�
    node setup_inline.cjs --asar "你的安装目录\resources\app.asar"
    ```
 
+### 覆盖更新（不自动重启）
+
+已经装过、只想换到新版本时，用 **`双击覆盖更新左侧聊天流补丁.bat`**：
+
+- 做的是同样的注入，但**不会主动结束进程、也不会自动重启** Antigravity；
+- `app.asar` 没被占用时直接静默写入；被占用时先结束进程完成覆盖，然后停住；
+- 更新完你方便的时候再手动打开 Antigravity，新版本即生效。
+
+对应命令行参数：`node setup_inline.cjs --no-relaunch`。
+
 ### 怎么确认真的生效了
 
 看 `%APPDATA%\Antigravity\logs\main.log`，出现下面这行即代表渲染层已连通主进程：
@@ -107,6 +117,7 @@ Copy-Item "$res\app.asar.thought.bak" "$res\app.asar" -Force
 ```
 antigravity-thought-chain-hud/
 ├─ 双击安装左侧聊天流补丁.bat
+├─ 双击覆盖更新左侧聊天流补丁.bat   # 同上，但不自动重启（--no-relaunch）
 ├─ 双击卸载左侧聊天流补丁.bat
 ├─ setup_inline.cjs        # 定位 asar、备份、拷贝 hud、注入、重启
 ├─ asar_patcher.cjs        # asar 读写：重排 offset、重算 integrity、内联/摘除块

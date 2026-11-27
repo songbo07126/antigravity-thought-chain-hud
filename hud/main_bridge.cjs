@@ -35,7 +35,7 @@ function findTranscriptFiles(convDir) {
   const logsDir = path.join(convDir, '.system_generated', 'logs');
   if (!fs.existsSync(logsDir)) return [];
   for (const fname of ['transcript_full.jsonl', 'transcript.jsonl']) {
-    const fpath = joinSafe(logsDir, fname);
+    const fpath = path.join(logsDir, fname);
     try {
       if (fs.existsSync(fpath) && fs.statSync(fpath).isFile() && fs.statSync(fpath).size > 0) {
         return [fpath];
@@ -56,10 +56,6 @@ function findTranscriptFiles(convDir) {
     }
   }
   return [];
-}
-
-function joinSafe(a, b) {
-  return path.join(a, b);
 }
 
 function cleanUserPrompt(raw) {
@@ -205,7 +201,7 @@ function listSessions(limit = 20) {
         title,
         mtimeMs,
         updated_ago: updatedAgo,
-        is_active: updatedAgo < 12,
+        is_active: updatedAgo < 15,
       });
     }
   }
